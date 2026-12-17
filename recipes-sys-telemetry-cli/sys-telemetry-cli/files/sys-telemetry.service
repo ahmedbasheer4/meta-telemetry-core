@@ -1,0 +1,18 @@
+[Unit]
+Description=Continuous System Telemetry Daemon (C++17)
+After=systemd-journald.service boot-watchdog-check.service
+Wants=systemd-journald.service
+StartLimitIntervalSec=30s
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/sys-telemetry-cli --json --interval 10
+Restart=on-failure
+RestartSec=2s
+MemoryMax=16M
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

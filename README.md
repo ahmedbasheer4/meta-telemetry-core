@@ -97,5 +97,5 @@ root@qemuarm64:~# /usr/bin/sys-telemetry-cli --json
 - [x] Minimal `aarch64` (`qemuarm64`) baseline image (`systemd` + `core-image-minimal`)
 - [x] C++ userspace telemetry CLI (`sys-telemetry-cli`)
 - [x] Rust boot & thermal health evaluator (`boot-watchdog-check` via `inherit cargo`)
-- [ ] Native `systemd` service integration (`inherit systemd`) & `.bbappend` configuration for automated boot-time checks
+- [x] Native `systemd` service integration (`inherit systemd`) & `.bbappend` configuration for automated boot-time checks
 - [ ] Rust `[profile.release]` binary size reduction benchmarks on `aarch64`

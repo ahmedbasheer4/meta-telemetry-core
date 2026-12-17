@@ -1,0 +1,17 @@
+[Unit]
+Description=Headless Wi-Fi Supplicant on wlan0 (/boot/wpa_supplicant.conf)
+After=local-fs.target systemd-networkd.service sys-subsystem-net-devices-wlan0.device
+BindsTo=sys-subsystem-net-devices-wlan0.device
+Wants=systemd-networkd.service
+
+[Service]
+Type=simple
+ExecStartPre=@SBINDIR@/rpi-wifi-provision.sh
+ExecStart=@SBINDIR@/wpa_supplicant -i wlan0 -D nl80211,wext -c /etc/wpa_supplicant/wpa_supplicant-wlan0.conf
+Restart=on-failure
+RestartSec=3s
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
