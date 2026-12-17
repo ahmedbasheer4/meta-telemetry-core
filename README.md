@@ -1,58 +1,101 @@
-# meta-telemetry-core — Custom Yocto (Scarthgap) Embedded Telemetry Layer
+# meta-telemetry-core
 
-A production-oriented **Yocto Project (`Poky 5.0.22 / Scarthgap`)** metadata layer providing lightweight C++17 system observability tooling for `aarch64` embedded Linux targets.
+Custom **Yocto Project 5.0 LTS (`scarthgap`)** layer demonstrating side-by-side **Modern C++** and **Rust** userspace system telemetry and boot-health tooling, cross-compiled and verified on `aarch64` (`qemuarm64` / Cortex-A57).
 
-## Architecture & Layer Layout
+---
 
-    meta-telemetry-core/
-    ├── conf/
-    │   └── layer.conf                                      # Layer priority & scarthgap compatibility
-    ├── recipes-sys-telemetry-cli/
-    │   └── sys-telemetry-cli/
-    │       ├── sys-telemetry-cli.bb                        # CMake cross-compilation recipe
-    │       └── files/
-    │           ├── CMakeLists.txt                          # C++17 build configuration
-    │           └── src/main.cpp                            # /proc/uptime & /proc/meminfo collector
-    └── README.md
+## Layer Layout
 
-## Verified Target Benchmarks (`qemuarm64`)
+```text
+meta-telemetry-core/
+├── conf/
+│   └── layer.conf
+└── recipes-telemetry/
+    ├── sys-telemetry-cli/          # C++ lightweight /proc telemetry reporter
+    │   └── files/
+    └── boot-watchdog-check/        # Rust boot-margin & thermal health evaluator
+        ├── boot-watchdog-check_0.1.0.bb
+        └── files/
+            ├── Cargo.toml          # edition = "2021", rust-version = "1.75"
+            ├── Cargo.lock          # lockfile format v3 for offline --frozen builds
+            └── src/
+                ├── lib.rs          # Core evaluation logic + unit tests
+                └── main.rs         # Target CLI entrypoint
+```
 
-Built on native Linux `ext4` (`Poky 5.0.22`, `GCC 13.5.0`, `aarch64-poky-linux`) and verified under QEMU (`4x Cortex-A57`, `256 MiB RAM`):
+---
 
-| Metric | Measured Value | Notes |
-| :--- | :--- | :--- |
-| **Kernel Version** | `6.6.162-yocto-standard` | `#1 SMP PREEMPT aarch64` |
-| **RootFS Mount (`ext4`)** | `3.16s` | `/dev/vda` mounted read-write |
-| **Init Handoff (`/sbin/init`)** | `3.32s` | `systemd 255.22` starts at `4.13s` |
-| **Userspace RAM Footprint** | `43.1 MiB` (`44,152 KiB`) | Full `systemd` + `dbus` + `journald` + `udev` |
-| **Available RAM** | `164.2 MiB` (`168,140 KiB`) | Out of `228,244 KiB` post-kernel memory |
+## Packaged Components & Target Footprint
 
-## Quickstart: Build & Run on `qemuarm64`
+Measurements below were captured on `qemuarm64` (`Linux 6.6.162-yocto-standard`, Poky `5.0.22`, `GCC 13.5.0`, `rustc 1.75.0`) using default release build settings; actual binary sizes vary depending on optimization, LTO, and symbol-stripping flags.
 
-1. Initialize Yocto (`scarthgap`) environment & register layer:
+| Package (Recipe) | Target Binary | Language / Class | ELF Size (`aarch64`) | Linking Profile | Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `sys-telemetry-cli` | `/usr/bin/sys-telemetry-cli` | C++ | `66.1 KB` | Dynamic (`libstdc++.so.6`, `libc.so.6`) | Reads `/proc/uptime` & `/proc/meminfo` with `--json` output |
+| `boot-watchdog-check` | `/usr/bin/boot_watchdog_check` | Rust (`inherit cargo`) | `386.1 KB` | Static Rust `libstd` + dynamic `libc` / `libgcc_s` | Evaluates boot-time margin & thermal thresholds (`OK`, `SLOW_BOOT`, `THERMAL_WARN`, `TEMP_CRITICAL`) |
 
-       source sources/poky/oe-init-build-env build-qemuarm64
-       bitbake-layers add-layer ../sources/meta-telemetry-core
+---
 
-2. Include `sys-telemetry-cli` in `conf/local.conf` and build:
+## Yocto + Rust Integration Notes (`scarthgap`)
 
-       echo 'MACHINE = "qemuarm64"' >> conf/local.conf
-       echo 'IMAGE_INSTALL:append = " sys-telemetry-cli"' >> conf/local.conf
-       bitbake core-image-minimal
+1. **Toolchain & MSRV Alignment (`Cargo 1.75.0`):**
+   Recent host `rustup` toolchains default to `edition = "2024"` and `Cargo.lock` v4, while Poky `scarthgap` ships `rustc` / `cargo-native` `1.75.0` and compiles offline via `cargo build --frozen`. To keep host workflows (`cargo test`, `cargo clippy --all-targets -- -D warnings`) compatible with BitBake:
+   - Pin `edition = "2021"` and `rust-version = "1.75"` in `Cargo.toml`.
+   - Maintain `Cargo.lock` at `version = 3`.
+   - When adding external `crates.io` dependencies, run `bitbake -c update_crates boot-watchdog-check` so BitBake fetches and checksum-verifies `crate://` archives during `do_fetch` rather than accessing the network during `do_compile`.
 
-3. Boot target in QEMU (`nographic` serial console):
+2. **Flash Footprint Tuning for Rust on Embedded Linux:**
+   Because `rustc` statically links `libstd` (including unwinding and formatting routines) by default, standalone Rust ELFs typically occupy more disk space than dynamically linked C++ equivalents. For flash-constrained root filesystems, add size-oriented release flags in `Cargo.toml`:
+   ```toml
+   [profile.release]
+   opt-level = "z"
+   lto = true
+   codegen-units = 1
+   panic = "abort"
+   ```
 
-       runqemu qemuarm64 nographic slirp
+3. **Workstation Disk Management:**
+   Building `rust-llvm-native`, `rust-native`, and `libstd-rs` from source requires substantial temporary disk space in `tmp/work`. Enabling `INHERIT += "rm_work"` in `conf/local.conf` reclaims intermediate build directories once artifacts are populated into `sstate-cache`.
 
-4. Verify telemetry CLI on target (`login: root`):
+---
 
-       root@qemuarm64:~# sys-telemetry-cli
-       Uptime: 155.02s | Available RAM: 168396 kB
+## Quick Start (`qemuarm64`)
 
-       root@qemuarm64:~# sys-telemetry-cli --json
-       {"uptime_sec":174,"mem_total_kb":232852,"mem_available_kb":168348}
+### 1. Register the Layer
+```bash
+source buildtools/environment-setup-*
+source sources/poky/oe-init-build-env build-qemuarm64
+bitbake-layers add-layer ../sources/meta-telemetry-core
+```
 
-## Production Engineering Notes
+### 2. Configure `conf/local.conf`
+```bitbake
+MACHINE = "qemuarm64"
+INHERIT += "rm_work"
+IMAGE_INSTALL:append = " sys-telemetry-cli boot-watchdog-check"
+```
 
-- **Disk Hygiene:** Use `INHERIT += "rm_work"` with `RM_WORK_EXCLUDE += "core-image-minimal sys-telemetry-cli"` in `conf/local.conf` to keep WSL2/CI storage lean without losing active build trees.
-- **FHS Compliance:** Override `ROOT_HOME = "/root"` in custom distro configs when targeting `systemd` sandboxing (`ProtectHome=yes`).
+### 3. Build & Boot
+```bash
+bitbake core-image-minimal
+runqemu qemuarm64 nographic
+```
+
+### 4. Verify on Target
+```text
+root@qemuarm64:~# uname -m
+aarch64
+root@qemuarm64:~# /usr/bin/boot_watchdog_check
+Target boot: 3450 ms (limit: 5000 ms) | Temp: 61.2 C -> Status code: 0
+root@qemuarm64:~# /usr/bin/sys-telemetry-cli --json
+{"uptime_sec":37.76,"mem_total_kb":232852,"mem_available_kb":168116}
+```
+
+---
+
+## Roadmap
+- [x] Minimal `aarch64` (`qemuarm64`) baseline image (`systemd` + `core-image-minimal`)
+- [x] C++ userspace telemetry CLI (`sys-telemetry-cli`)
+- [x] Rust boot & thermal health evaluator (`boot-watchdog-check` via `inherit cargo`)
+- [ ] Native `systemd` service integration (`inherit systemd`) & `.bbappend` configuration for automated boot-time checks
+- [ ] Rust `[profile.release]` binary size reduction benchmarks on `aarch64`
