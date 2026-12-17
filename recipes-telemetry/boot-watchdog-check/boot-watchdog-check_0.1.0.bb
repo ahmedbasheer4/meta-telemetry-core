@@ -6,8 +6,20 @@ SRC_URI = "file://Cargo.toml \
            file://Cargo.lock \
            file://src/lib.rs \
            file://src/main.rs \
+           file://boot-watchdog-check.service \
           "
 
 S = "${WORKDIR}"
 
-inherit cargo
+inherit cargo systemd
+
+SYSTEMD_PACKAGES = "${PN}"
+SYSTEMD_SERVICE:${PN} = "boot-watchdog-check.service"
+SYSTEMD_AUTO_ENABLE:${PN} = "enable"
+
+do_install:append() {
+    install -d ${D}${systemd_system_unitdir}
+    install -m 0644 ${WORKDIR}/boot-watchdog-check.service ${D}${systemd_system_unitdir}/
+}
+
+FILES:${PN} += "${systemd_system_unitdir}/boot-watchdog-check.service"

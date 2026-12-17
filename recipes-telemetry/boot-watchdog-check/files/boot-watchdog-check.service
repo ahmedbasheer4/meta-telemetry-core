@@ -1,0 +1,14 @@
+[Unit]
+Description=Boot Watchdog and System Health Check
+After=systemd-journald.service local-fs.target
+Wants=systemd-journald.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/boot_watchdog_check
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=15s
+
+[Install]
+WantedBy=multi-user.target
