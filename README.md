@@ -1,6 +1,6 @@
 # meta-telemetry-core
 
-Custom **Yocto Project 5.0 LTS (`scarthgap`)** layer demonstrating side-by-side **Modern C++** and **Rust** userspace system telemetry and boot-health tooling, cross-compiled and verified on `aarch64` (`qemuarm64` / Cortex-A57).
+Custom **Yocto Project 5.0 LTS (`scarthgap`)** layer demonstrating side-by-side **Modern C++** and **Rust** userspace system telemetry and boot-health tooling, cross-compiled and verified on `aarch64` (`qemuarm64` / Cortex-A57 and physical `raspberrypi4-64` / BCM2711).
 
 ---
 
@@ -9,7 +9,12 @@ Custom **Yocto Project 5.0 LTS (`scarthgap`)** layer demonstrating side-by-side 
 ```text
 meta-telemetry-core/
 ├── conf/
-│   └── layer.conf
+│   └── layer.conf                  # LAYERSERIES_COMPAT_meta-telemetry-core = "scarthgap"
+├── recipes-core/
+│   └── systemd/
+│       ├── systemd-conf_%.bbappend
+│       └── files/
+│           └── 50-telemetry-ramcap.conf
 └── recipes-telemetry/
     ├── sys-telemetry-cli/          # C++ lightweight /proc telemetry reporter
     │   └── files/
@@ -59,6 +64,17 @@ Measurements below were captured on `qemuarm64` (`Linux 6.6.162-yocto-standard`,
 
 ---
 
+## OS, Logging & Hardware Bring-Up (`raspberrypi4-64`)
+
+- **Volatile `journald` Cap (`systemd-conf_%.bbappend`):** Installs `50-telemetry-ramcap.conf` into `${systemd_unitdir}/journald.conf.d/` (packaged via `FILES:${PN}`) to cap logs in RAM and reduce SD/eMMC flash wear. Verify effective config with `systemd-analyze cat-config systemd/journald.conf`.
+- **Verified RPi4 Baseline:** Kernel `6.6.63-v8` (`aarch64`), `wlan0` DHCP binding `192.168.8.8/24` (MAC `E4:5F:01:2F:D8:4C`), `boot_watchdog_check` (`395,392` bytes, `3450 ms` vs `5000 ms` limit, `61.2 C`, `0/SUCCESS`), `sys-telemetry-cli` (`67,664` bytes, `mem_total_kb: 3881376`, `mem_available_kb: ~3757504`).
+- **Closed-Loop GPIO (`libgpiod v2` on `gpiochip0`):**
+  - `GPIO17` (`KY-004` button): `--bias=pull-up` + `20ms` kernel debounce (`falling`/`rising` IRQ events).
+  - `GPIO27` (`KY-016` RGB LED green channel): explicit `0` failsafe write (`gpioset -c gpiochip0 -t 0 27=0`) to mitigate BCM2711 output latch persistence after file-descriptor close.
+- **Container / CI Boundary:** Docker is used strictly on the host for CI, linting/formatting (`clang-format`, `cppcheck`, `cargo clippy`), and reproducible Poky runners (`crops/poky`)—not as a target runtime daemon.
+
+---
+
 ## Quick Start (`qemuarm64`)
 
 ### 1. Register the Layer
@@ -98,4 +114,6 @@ root@qemuarm64:~# /usr/bin/sys-telemetry-cli --json
 - [x] C++ userspace telemetry CLI (`sys-telemetry-cli`)
 - [x] Rust boot & thermal health evaluator (`boot-watchdog-check` via `inherit cargo`)
 - [x] Native `systemd` service integration (`inherit systemd`) & `.bbappend` configuration for automated boot-time checks
+- [x] Hardware GPIO bring-up & failsafe latch verification on `raspberrypi4-64` (`libgpiod v2`)
+- [ ] `sys-gpio-latch.service` (`ExecStopPost=` failsafe reset + `MemoryMax=16M`)
 - [ ] Rust `[profile.release]` binary size reduction benchmarks on `aarch64`
