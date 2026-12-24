@@ -1,0 +1,19 @@
+[Unit]
+Description=GPIO Output Latch Failsafe Service (libgpiod v2)
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/sys-gpio-latch
+# Layer 3 fallback: force GPIO 17 LOW for 10ms then exit (-t 0) even after SIGKILL/crash.
+# Leading '-' ensures systemd does not fail the stop transition during shutdown.
+ExecStopPost=/usr/bin/gpioset --chip /dev/gpiochip0 --hold-period 10ms -t 0 17=0 22=0 23=0
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+MemoryMax=16M
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
